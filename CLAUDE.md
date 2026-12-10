@@ -269,7 +269,12 @@ visible log output during development or manual testing.
 
 ### Fixed (2026-04-02)
 
-- ✅ Query timeout wiring — `GCFR_QUERY_TIMEOUT` now passed to `teradatasql.connect(timeout=...)`
+- ✅ Query timeout wiring — `GCFR_QUERY_TIMEOUT` passed to `teradatasql.connect()` as
+  `request_timeout=str(...)`. **NB:** the original wiring used `timeout=<int>`, which is
+  not a valid teradatasql parameter — it made `connect()` fail instantly with
+  `OperationalError: Unable to parse JSON connection parameters` (every connection,
+  before any network I/O), breaking the health check and all tools. Parameter values
+  must be quoted-integer strings; the per-query timeout parameter is `request_timeout`.
 - ✅ HTTP mount path — `MCP_PATH` now passed to `mcp.run(mount_path=...)`
 
 ### Outstanding (priority order)

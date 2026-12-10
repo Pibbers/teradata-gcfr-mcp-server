@@ -104,6 +104,21 @@ def test_open_sets_query_band(mocker: MagicMock) -> None:
     )
 
 
+def test_open_passes_request_timeout_as_string(mocker: MagicMock) -> None:
+    """_open() must pass the per-query timeout as the `request_timeout` string
+    parameter — never a bare `timeout` int, which teradatasql rejects with
+    OperationalError before any network I/O."""
+    pool = _pool()
+    connect = mocker.patch("teradatasql.connect", return_value=_mock_conn([]))
+
+    pool._open()
+
+    kwargs = connect.call_args.kwargs
+    assert "timeout" not in kwargs, "bare `timeout` is not a valid teradatasql param"
+    assert kwargs["request_timeout"] == str(pool._settings.GCFR_QUERY_TIMEOUT)
+    assert isinstance(kwargs["request_timeout"], str)
+
+
 # ---------------------------------------------------------------------------
 # execute_query
 # ---------------------------------------------------------------------------

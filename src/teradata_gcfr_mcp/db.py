@@ -73,7 +73,12 @@ class TDConnectionPool:
             user=parsed.username or "",
             password=parsed.password or "",
             logmech=self._settings.LOGMECH,
-            timeout=self._settings.GCFR_QUERY_TIMEOUT,
+            # teradatasql connection-parameter values must be quoted-integer
+            # strings. A bare `timeout=<int>` is NOT a valid parameter and makes
+            # connect() fail instantly with OperationalError "Unable to parse
+            # JSON connection parameters" before any network I/O. The per-query
+            # timeout parameter is `request_timeout` (seconds).
+            request_timeout=str(self._settings.GCFR_QUERY_TIMEOUT),
         )
         cur = conn.cursor()  # type: ignore[no-untyped-call]
         try:

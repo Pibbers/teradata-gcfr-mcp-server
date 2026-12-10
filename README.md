@@ -273,33 +273,51 @@ No `INSERT`, `UPDATE`, `DELETE`, or DDL privileges are required — the server i
 
 ## Claude Desktop configuration
 
-Add the following to your `claude_desktop_config.json` (replace credential values):
+This project is local and is not published to PyPI, so do not launch it with
+`uvx teradata-gcfr-mcp-server`. Use `uv run` from the checkout instead.
+
+### Windows Claude Desktop with a WSL2 checkout
+
+Install `uv` and sync the project dependencies inside the WSL distribution. In WSL,
+run `command -v uv` and use the absolute path it prints in the configuration below.
+Replace `YOUR_LINUX_USER` with your WSL username and adjust the checkout path if needed.
+
+Put `DATABASE_URI` and any other required settings in the checkout's `.env` file inside
+WSL. The server loads `.env` from its working directory; relying on environment
+variables set only in Windows may not pass them into WSL.
+
+Add the following to `%APPDATA%\Claude\claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "teradata-gcfr": {
-      "command": "uvx",
-      "args": ["teradata-gcfr-mcp-server"],
-      "env": {
-        "DATABASE_URI": "teradata://myuser:mypass@gdev1-host:1025/GDEV1V_GCFR",
-        "LOGMECH": "TD2",
-        "GCFR_VIEW_DB": "GDEV1V_GCFR",
-        "GCFR_OPR_DB": "GDEV1V_OPR",
-        "GCFR_UTLFW_DB": "GDEV1V_UTLFW",
-        "GCFR_TABLE_DB": "GDEV1T_GCFR",
-        "MCP_TRANSPORT": "stdio",
-        "PROFILE": "all"
-      }
+      "command": "C:\\Windows\\System32\\wsl.exe",
+      "args": [
+        "--distribution", "Ubuntu-24.04",
+        "--cd", "/home/YOUR_LINUX_USER/projects/teradata-gcfr-mcp-server",
+        "--exec", "/home/YOUR_LINUX_USER/.local/bin/uv",
+        "run", "teradata-gcfr-mcp-server"
+      ]
     }
   }
 }
 ```
 
-**Config file location:**
+Replace the example `uv` path with the absolute path returned by `command -v uv` if it
+is different. `--exec` does not start a login shell, so using the absolute path avoids
+depending on the interactive shell's `PATH`. The `--cd` argument makes the project
+directory the working directory, allowing the server to load its `.env` file. The
+default `MCP_TRANSPORT=stdio` is correct for Claude Desktop; keep stdout reserved for
+MCP messages.
 
-- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
-- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+For a checkout on another operating system, use that environment's `uv` executable
+and pass `run`, `--directory`, the absolute checkout path, and
+`teradata-gcfr-mcp-server` as separate arguments. For a native Windows checkout, use
+Windows `uv.exe` and a Windows checkout path; do not mix it with a checkout or virtual
+environment created inside WSL.
+
+On macOS, the config file is `~/Library/Application Support/Claude/claude_desktop_config.json`.
 
 ---
 
@@ -484,6 +502,8 @@ and deployment strategy (lightweight vs feature-rich).
 | Tool returns `{"error": "...", "sql": "..."}` | Query execution failed or timeout | Check `GCFR_QUERY_TIMEOUT` setting; look at the `sql` field for the failing query; check Teradata error message |
 | Query hangs or times out | `GCFR_QUERY_TIMEOUT` too low or network latency | Increase `GCFR_QUERY_TIMEOUT` in `.env`; default is 120s |
 | Claude Desktop shows no tools | Server not running or wrong transport | Confirm `MCP_TRANSPORT=stdio`; restart Claude Desktop after server starts |
+| `uvx` reports that `teradata-gcfr-mcp-server` was not found in the package registry | This local project is not published to PyPI | Launch the checkout with `uv run`; for Windows Claude Desktop with a WSL2 checkout, use the WSL configuration above |
+| WSL reports `execvpe(uv) failed: No such file or directory` | `uv` is not installed in the WSL distribution or is not on the non-interactive `PATH` | In WSL, run `command -v uv`; install it there if missing and put its absolute path in the `wsl.exe` `--exec` argument |
 | SSE transport shows `Connection refused` | Server not running or wrong host/port | Verify server is running with `MCP_TRANSPORT=sse`; check `MCP_HOST` and `MCP_PORT` in `.env` |
 | `INTERVAL` columns appear as `"0:01:23"` string | Expected — Teradata INTERVAL serialized to string | The `HH:MM:SS` format is correct; this is standard JSON serialization of intervals |
 | Custom tools not appearing | Wrong `CONFIG_DIR` or file not named `*_tools.yml` | Set `CONFIG_DIR` to the directory containing your `*_tools.yml` file; restart server |

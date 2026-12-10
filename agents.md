@@ -154,6 +154,20 @@ inside the function body.
 `uvx` downloads tools from PyPI. This package is local-only and not published.
 **Fix:** always use `uv run teradata-gcfr-mcp-server`.
 
+### 7. Claude Desktop cannot find `uv` when launching a WSL2 checkout
+
+**Symptom:** WSL reports `execvpe(uv) failed: No such file or directory`.
+
+**Root cause:** `uv` is missing from the WSL distribution or is not on the
+non-interactive `PATH` used by `wsl.exe --exec`. The Windows `PATH` does not
+identify executables available inside WSL.
+
+**Fix:** Install `uv` inside the WSL distribution, run `command -v uv` there,
+and set `wsl.exe`'s `--exec` argument to that absolute path. Set `--cd` to the
+Linux project checkout and use `uv run teradata-gcfr-mcp-server`. Keep required
+settings in the checkout's `.env` file so the WSL process can load them. See
+the Claude Desktop setup in `README.md`.
+
 ### 8. Query timeout not enforced at connection level
 
 **Symptom:** Queries could hang indefinitely or run for hours.

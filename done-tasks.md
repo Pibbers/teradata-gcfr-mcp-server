@@ -4,6 +4,20 @@ Completed work log. Most-recent entries first.
 
 ---
 
+## 2026-12-10 — Document Claude Desktop setup from WSL2
+
+**Tasks:**
+
+- Replaced the unpublished-package `uvx` example with a Claude Desktop Windows
+  configuration that launches the WSL2 checkout through `wsl.exe`.
+- Documented using the WSL `uv` executable's absolute path, loading settings
+  from the checkout's `.env`, and troubleshooting missing `uv` in WSL.
+- Updated `README.md`, `CLAUDE.md`, and `agents.md` to use the same setup.
+
+**Verification:** Documentation-only change; no tests run.
+
+---
+
 ## 2026-04-02 — Validation, bug fixes, and comprehensive documentation
 
 **Time:** 2026-04-02 (afternoon)

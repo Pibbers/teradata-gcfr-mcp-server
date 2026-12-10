@@ -258,6 +258,14 @@ MCP_TRANSPORT=sse uv run teradata-gcfr-mcp-server
 **`uvx teradata-gcfr-mcp-server` will fail** — `uvx` resolves from PyPI and this
 package is not published there. Always use `uv run`.
 
+**Claude Desktop on Windows with a WSL2 checkout** — Launch the WSL project with
+`wsl.exe`, not Windows `uv.exe`. Use `--distribution`, `--cd` with the Linux checkout
+path, and `--exec` with the absolute path to the WSL `uv` executable. Find that path
+inside WSL with `command -v uv`; `wsl.exe --exec` does not load an interactive shell
+profile. Keep `MCP_TRANSPORT=stdio`. Put required settings in the checkout's `.env`
+file in WSL, since Windows process environment variables may not be forwarded into
+WSL. See the Claude Desktop section in `README.md` for a configuration example.
+
 **stdio transport looks frozen** — this is expected. `stdio` mode suppresses all
 stderr output (stdout is the MCP wire protocol). The server is alive and waiting
 for a client to send messages on stdin. Use `MCP_TRANSPORT=sse` when you want

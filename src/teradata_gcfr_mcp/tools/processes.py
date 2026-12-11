@@ -88,7 +88,10 @@ def _handle_process_history(
         params.append(process_name)
 
     sql += " ORDER BY Business_Date DESC, Process_Name"
-    return execute_query(pool, sql, params, max_rows=settings.GCFR_MAX_ROWS)
+    return execute_query(
+        pool, sql, params, max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(date_from, date_to),
+    )
 
 
 def _handle_process_status_summary(
@@ -110,7 +113,48 @@ def _handle_process_status_summary(
         " WHERE Business_Date = ?"
         " ORDER BY Process_Name"
     )
-    return execute_query(pool, sql, [business_date], max_rows=settings.GCFR_MAX_ROWS)
+    return execute_query(
+        pool, sql, [business_date], max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(business_date, business_date),
+    )
+
+
+def _handle_process_definitions(
+    pool: TDConnectionPool,
+    settings: Settings,
+    stream_key: str | None,
+    process_name: str | None,
+) -> list[dict[str, Any]]:
+    # Static configuration registry (GCFR_Process), not business-date scoped.
+    # Join GCFR_Process_Type for the human-readable process-type name.
+    sql = (
+        f"SELECT p.Process_Name, p.Description, p.Process_Type, t.Process_Type_Name,"
+        f" p.Ctl_Id, p.Stream_Key, p.In_DB_Name, p.In_Object_Name,"
+        f" p.Out_DB_Name, p.Out_Object_Name,"
+        f" p.Target_TableDatabaseName, p.Target_TableName"
+        f" FROM {settings.GCFR_VIEW_DB}.GCFR_Process p"
+        f" LEFT JOIN {settings.GCFR_VIEW_DB}.GCFR_Process_Type t"
+        " ON p.Process_Type = t.Process_Type"
+    )
+    conditions: list[str] = []
+    params: list[Any] = []
+
+    if stream_key is not None:
+        parsed = _parse_stream_key(stream_key)
+        if isinstance(parsed, dict):
+            return [parsed]
+        conditions.append("p.Stream_Key = ?")
+        params.append(parsed)
+
+    if process_name is not None:
+        conditions.append("p.Process_Name = ?")
+        params.append(process_name)
+
+    if conditions:
+        sql += " WHERE " + " AND ".join(conditions)
+
+    sql += " ORDER BY p.Stream_Key, p.Ctl_Id, p.Process_Name"
+    return execute_query(pool, sql, params or None, max_rows=settings.GCFR_MAX_ROWS)
 
 
 # ---------------------------------------------------------------------------
@@ -167,4 +211,20 @@ def register(mcp: FastMCP, pool: TDConnectionPool, settings: Settings) -> None:
         eff_date = business_date or date.today().isoformat()
         return await asyncio.to_thread(
             _handle_process_status_summary, pool, settings, eff_date
+        )
+
+    @mcp.tool()
+    async def gcfr_process_definitions(
+        stream_key: str | None = None,
+        process_name: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List all configured process definitions, regardless of run activity.
+
+        Unlike gcfr_process_status_summary (which only shows processes with
+        activity on a business date), this returns the full static GCFR process
+        registry: process type, owning stream/control id, input/output objects,
+        and target table. Optionally filter by stream_key and/or process_name.
+        """
+        return await asyncio.to_thread(
+            _handle_process_definitions, pool, settings, stream_key, process_name
         )

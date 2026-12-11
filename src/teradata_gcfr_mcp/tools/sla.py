@@ -10,21 +10,13 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from teradata_gcfr_mcp.config import Settings
-from teradata_gcfr_mcp.db import TDConnectionPool, execute_query
+from teradata_gcfr_mcp.db import TDConnectionPool, coerce_intervals, execute_query
 
 _DATE_RE: re.Pattern[str] = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _valid_date(value: str) -> bool:
     return bool(_DATE_RE.match(value))
-
-
-def _coerce_intervals(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Convert timedelta values (INTERVAL DAY TO SECOND) to str."""
-    return [
-        {k: str(v) if isinstance(v, timedelta) else v for k, v in row.items()}
-        for row in rows
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -53,8 +45,11 @@ def _handle_sla_process_report(
         " WHERE Business_Date BETWEEN ? AND ?"
         " ORDER BY Business_Date DESC, Process_Name"
     )
-    rows = execute_query(pool, sql, [date_from, date_to], max_rows=settings.GCFR_MAX_ROWS)
-    return _coerce_intervals(rows)
+    rows = execute_query(
+        pool, sql, [date_from, date_to], max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(date_from, date_to),
+    )
+    return coerce_intervals(rows)
 
 
 def _handle_sla_stream_report(
@@ -78,8 +73,11 @@ def _handle_sla_stream_report(
         " WHERE Business_Date BETWEEN ? AND ?"
         " ORDER BY Business_Date DESC, Stream_Key"
     )
-    rows = execute_query(pool, sql, [date_from, date_to], max_rows=settings.GCFR_MAX_ROWS)
-    return _coerce_intervals(rows)
+    rows = execute_query(
+        pool, sql, [date_from, date_to], max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(date_from, date_to),
+    )
+    return coerce_intervals(rows)
 
 
 # ---------------------------------------------------------------------------

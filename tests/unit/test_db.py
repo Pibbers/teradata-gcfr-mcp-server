@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
 import teradatasql  # type: ignore[import-untyped]
 
 from teradata_gcfr_mcp.config import Settings
-from teradata_gcfr_mcp.db import TDConnectionPool, execute_query, rows_to_json
-
+from teradata_gcfr_mcp.db import (
+    TDConnectionPool,
+    empty_date_hint,
+    execute_query,
+    rows_to_json,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -171,6 +174,48 @@ def test_execute_query_does_not_duplicate_top_clause(mocker: MagicMock) -> None:
     assert sum(1 for s in captured if "TOP" in s.upper() and "TOP 5" in s) >= 1
     # No second TOP should have been injected
     assert not any(s.upper().count("TOP") > 1 for s in captured)
+
+
+# ---------------------------------------------------------------------------
+# Empty date-window hint
+# ---------------------------------------------------------------------------
+
+
+def test_empty_date_hint_shape() -> None:
+    """empty_date_hint reports the window and a zero row_count."""
+    hint = empty_date_hint("2011-01-01", "2011-12-31")
+
+    assert hint["effective_date_from"] == "2011-01-01"
+    assert hint["effective_date_to"] == "2011-12-31"
+    assert hint["row_count"] == 0
+    assert "2011-01-01" in hint["info"] and "2011-12-31" in hint["info"]
+
+
+def test_execute_query_returns_hint_when_dated_result_empty(mocker: MagicMock) -> None:
+    """A zero-row result with date_window set returns the informational hint."""
+    pool = _pool()
+    mocker.patch.object(pool, "_open", return_value=_mock_conn([]))
+
+    result = execute_query(
+        pool,
+        "SELECT * FROM GDEV1V_OPR.GCFR_RV_Process WHERE Business_Date BETWEEN ? AND ?",
+        ["2011-01-01", "2011-12-31"],
+        date_window=("2011-01-01", "2011-12-31"),
+    )
+
+    assert len(result) == 1
+    assert result[0]["row_count"] == 0
+    assert result[0]["effective_date_from"] == "2011-01-01"
+
+
+def test_execute_query_no_hint_without_date_window(mocker: MagicMock) -> None:
+    """A zero-row result with no date_window stays an empty list (no hint)."""
+    pool = _pool()
+    mocker.patch.object(pool, "_open", return_value=_mock_conn([]))
+
+    result = execute_query(pool, "SELECT * FROM GDEV1V_OPR.GCFR_RV_CurrentStream")
+
+    assert result == []
 
 
 # ---------------------------------------------------------------------------

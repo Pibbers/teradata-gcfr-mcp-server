@@ -8,6 +8,7 @@ import re
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import timedelta
 from typing import Any
 from urllib.parse import urlparse
 
@@ -34,6 +35,40 @@ def rows_to_json(cursor: Any) -> list[dict[str, Any]]:
     """
     cols = [str(col[0]) for col in cursor.description]
     return [dict(zip(cols, row)) for row in cursor.fetchall()]
+
+
+def coerce_intervals(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert INTERVAL values (``datetime.timedelta``) to ``str``.
+
+    The Teradata driver may return INTERVAL DAY TO SECOND columns (e.g.
+    ``Run_Duration``, SLA durations) as :class:`datetime.timedelta`, which MCP
+    cannot serialise to JSON. Apply to any tool that returns duration columns.
+    Values that are already strings (some driver/column combinations) pass
+    through unchanged.
+    """
+    return [
+        {k: str(v) if isinstance(v, timedelta) else v for k, v in row.items()}
+        for row in rows
+    ]
+
+
+def empty_date_hint(date_from: str, date_to: str) -> dict[str, Any]:
+    """Build the informational row returned when a date-scoped query is empty.
+
+    An empty result for a dated tool is ambiguous: it can mean "nothing
+    happened" or "you looked at the wrong dates". This hint names the effective
+    window so the caller does not mistake an out-of-range query for a failure.
+    """
+    return {
+        "info": (
+            f"No rows found for the business-date range {date_from} to {date_to}. "
+            "If you expected data, it may fall outside this window — "
+            "retry with a wider date_from/date_to."
+        ),
+        "effective_date_from": date_from,
+        "effective_date_to": date_to,
+        "row_count": 0,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -195,6 +230,7 @@ def execute_query(
     sql: str,
     params: list[Any] | None = None,
     max_rows: int | None = None,
+    date_window: tuple[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Execute a parameterised SELECT and return rows as a list of dicts.
 
@@ -204,6 +240,11 @@ def execute_query(
       contain ``SELECT TOP``, a ``TOP N`` clause is injected immediately after
       the first ``SELECT`` keyword.  The integer is embedded directly (not as a
       bind parameter) because Teradata does not allow parametrised TOP values.
+    * **Empty date-window hint** – when *date_window* (``(date_from, date_to)``)
+      is given and the query succeeds with zero rows, a single informational
+      row (see :func:`empty_date_hint`) is returned instead of an empty list so
+      the caller can tell an out-of-range query apart from a real failure. The
+      error path is unaffected.
     * **Reconnect once** – on the first failure the connection is discarded and
       ``invalidate()`` drains stale idle connections, then the query is retried
       once with a fresh connection.
@@ -234,7 +275,10 @@ def execute_query(
                         cur.execute(sql, params)
                     else:
                         cur.execute(sql)
-                    return rows_to_json(cur)
+                    rows = rows_to_json(cur)
+                    if not rows and date_window is not None:
+                        return [empty_date_hint(*date_window)]
+                    return rows
                 finally:
                     cur.close()
         except Exception as exc:  # noqa: BLE001

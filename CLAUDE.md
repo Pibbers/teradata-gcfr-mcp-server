@@ -50,7 +50,7 @@ src/teradata_gcfr_mcp/
   tool_loader.py     — YAML-driven dynamic tool registration
   tools/
     streams.py       — 3 tools: stream_status, current_stream_status, stream_business_date
-    processes.py     — 3 tools: current_process_status, process_history, process_status_summary
+    processes.py     — 4 tools: current_process_status, process_history, process_status_summary, process_definitions
     loads.py         — 3 tools: load_stats, load_status, dataset_registered
     transforms.py    — 5 tools: transform_stats, top_slowest_processes,
                         top_slowest_streams, data_trend_loads, data_trend_transforms
@@ -158,12 +158,14 @@ It lives in `GCFR_OPR_DB`. Do not guess `GCFR_RV_Object_Lineage` or
 
 ---
 
-## INTERVAL DAY TO SECOND handling (SLA tools)
+## INTERVAL DAY TO SECOND handling
 
 The Teradata driver may return INTERVAL columns as `datetime.timedelta`. MCP
-cannot serialise timedelta to JSON. The SLA module has a `_coerce_intervals()`
-helper that converts any `timedelta` values in result rows to `str`. Apply it
-to any tool that returns duration/interval columns.
+cannot serialise timedelta to JSON. `db.coerce_intervals()` converts any
+`timedelta` values in result rows to `str` (and passes through values the
+driver already returned as strings). Apply it to any tool that returns
+duration/interval columns — currently the SLA tools (`SLA_Run_Duration`) and
+the `gcfr_top_slowest_*` tools (`Run_Duration`).
 
 ---
 
@@ -299,7 +301,7 @@ visible log output during development or manual testing.
 
 6. **Dockerfile + docker-compose.yml** — containerization
 
-7. **Fix `Elapsed_Seconds` column** in `transforms.py` — `GCFR_RV_LongestRunProcess` and `GCFR_RV_LongestRunStream` do not have this column; run `SHOW VIEW` against GDEV1 to find actual elapsed-time column name, then update `_handle_top_slowest_processes` and `_handle_top_slowest_streams`
+7. ✅ **Fixed (2026-12-11) — `Elapsed_Seconds` column** in `transforms.py`. `GCFR_RV_LongestRunProcess`/`GCFR_RV_LongestRunStream` have no such column; the elapsed-time column is `Run_Duration` (INTERVAL DAY TO SECOND). Both `_handle_top_slowest_*` now `ORDER BY Run_Duration DESC` and apply `coerce_intervals`.
 
 ---
 
@@ -319,18 +321,41 @@ visible log output during development or manual testing.
 
 ---
 
-## Tool inventory (as of 2026-04-02)
+## Tool inventory (as of 2026-12-11)
 
-**22 total MCP tools** across 7 categories:
+**23 total MCP tools** across 7 categories:
 
 | Category | Count | Tools | Views |
 |---|---|---|---|
 | Streams | 3 | status, current_status, business_date | `GCFR_RV_Stream`, `GCFR_Stream_BusDate` |
-| Processes | 3 | current_status, history, status_summary | `GCFR_RV_Process*` |
-| Loads | 3 | stats, status, dataset_registered | `GCFR_RV_Load*`, `GCFR_RV_DataSetReg` |
-| Transforms | 5 | stats, top_slowest_processes, top_slowest_streams, trend_loads, trend_transforms | `GCFR_RV_Transform`, `GCFR_RV_LongestRun*`, `GCFR_RV_*SumByBusDate` |
+| Processes | 4 | current_status, history, status_summary, definitions | `GCFR_RV_Process*`, `GCFR_Process` + `GCFR_Process_Type` (definitions) |
+| Loads | 3 | stats, status, dataset_registered | `GCFR_RV_Load*`, `GCFR_RV_DataSetReg` (in `GCFR_OPR_DB`) |
+| Transforms | 5 | stats, top_slowest_processes, top_slowest_streams, trend_loads, trend_transforms | `GCFR_RV_Transform`, `GCFR_RV_LongestRun*`, `GCFR_RV_LoadSumByBusDate`, `GCFR_RV_TfmSumByBusDate` |
 | Errors | 3 | failed_processes, error_log, execution_log | `GCFR_RV_FailedProcessDetail`, `GCFR_Error_Log`, `GCFR_RV_ExecutionLog` |
 | SLA | 2 | process_report, stream_report | `GCFR_RV_SLAProcess`, `GCFR_RV_SLAStream` |
 | Lineage | 2 | data_lineage, health_check | `GCFR_Object_Lineage` (health checks both view DBs) |
+
+### Schema notes (verified against GDEV1, 2026-12-11)
+
+- **`GCFR_Error_Log` / `GCFR_RV_ExecutionLog`** have **no** `Business_Date`,
+  `Process_Name`, or `Start/End_Date_Ts` columns. They are keyed by
+  `Process_Id` / `Stream_Key` and dated by `Update_Date` / `Update_Ts`. Both
+  error tools filter on `Update_Date` and take a `stream_key` (not
+  `process_name`) filter.
+- **`GCFR_Object_Lineage`** is a static structural graph — no `Business_Date`
+  and no `Crt_Process_Name`. `gcfr_data_lineage` takes only `target_table`.
+- **`GCFR_RV_DataSetReg`** lives in `GCFR_OPR_DB` (not the view DB) and has
+  `Count_Source` but **no** `Count_Target` — target counts live in
+  `GCFR_RV_Load` (`Rows_Inserted`/`Rows_Considered`).
+- **Transform summary view** is `GCFR_RV_TfmSumByBusDate` (not
+  `GCFR_RV_TransformSumByBusDate`).
+
+### Empty date-window hint (db.py)
+
+`execute_query(..., date_window=(date_from, date_to))` returns a single
+informational row (see `empty_date_hint`) instead of `[]` when a dated query
+succeeds with zero rows, so an out-of-range query is not mistaken for a
+failure. All business-date-scoped handlers pass `date_window`; non-dated tools
+(current_*, business_date, lineage, definitions, health_check) do not.
 
 ---

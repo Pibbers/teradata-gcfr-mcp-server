@@ -3,22 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import re
 import time
-from datetime import date
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
 from teradata_gcfr_mcp.config import Settings
 from teradata_gcfr_mcp.db import TDConnectionPool, execute_query
-
-_DATE_RE: re.Pattern[str] = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-
-def _valid_date(value: str) -> bool:
-    return bool(_DATE_RE.match(value))
-
 
 # ---------------------------------------------------------------------------
 # Sync handler functions — testable without MCP machinery
@@ -29,27 +20,19 @@ def _handle_data_lineage(
     pool: TDConnectionPool,
     settings: Settings,
     target_table: str,
-    business_date: str,
 ) -> list[dict[str, Any]]:
-    if not _valid_date(business_date):
-        return [
-            {
-                "error": (
-                    f"Invalid date format — expected YYYY-MM-DD, got {business_date!r}"
-                )
-            }
-        ]
-
+    # GCFR_Object_Lineage is a static structural graph — it has no Business_Date
+    # dimension and no Crt_Process_Name column.
     sql = (
-        f"SELECT Src_Object_Name_FQ, Src_Kind, Edge_Relationship,"
-        f" Tgt_Object_Name_FQ, Tgt_Kind, Crt_Process_Name"
+        f"SELECT Src_Object_Name_FQ, Src_Container_Name, Src_Object_Name, Src_Kind,"
+        f" Edge_Relationship,"
+        f" Tgt_Object_Name_FQ, Tgt_Container_Name, Tgt_Object_Name, Tgt_Kind"
         f" FROM {settings.GCFR_OPR_DB}.GCFR_Object_Lineage"
         " WHERE UPPER(Tgt_Object_Name) = UPPER(?)"
-        " AND Business_Date = ?"
         " ORDER BY Src_Object_Name_FQ"
     )
     return execute_query(
-        pool, sql, [target_table, business_date], max_rows=settings.GCFR_MAX_ROWS
+        pool, sql, [target_table], max_rows=settings.GCFR_MAX_ROWS
     )
 
 
@@ -103,18 +86,17 @@ def register(mcp: FastMCP, pool: TDConnectionPool, settings: Settings) -> None:
     @mcp.tool()
     async def gcfr_data_lineage(
         target_table: str,
-        business_date: str | None = None,
     ) -> list[dict[str, Any]]:
         """Trace a target table back to its source objects.
 
-        Shows the full lineage chain with edge relationships.
-        Returns: Src_Object_Name_FQ, Src_Kind, Edge_Relationship,
-        Tgt_Object_Name_FQ, Tgt_Kind, Crt_Process_Name.
-        Defaults to today when business_date is not supplied.
+        Shows the lineage edges with their relationships. This is a static
+        structural graph — it is not scoped to a business date.
+        Returns: Src_Object_Name_FQ, Src_Container_Name, Src_Object_Name,
+        Src_Kind, Edge_Relationship, Tgt_Object_Name_FQ, Tgt_Container_Name,
+        Tgt_Object_Name, Tgt_Kind.
         """
-        eff_date = business_date or date.today().isoformat()
         return await asyncio.to_thread(
-            _handle_data_lineage, pool, settings, target_table, eff_date
+            _handle_data_lineage, pool, settings, target_table
         )
 
     @mcp.tool()

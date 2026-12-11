@@ -63,7 +63,10 @@ def _handle_stream_status(
         params.append(parsed)
 
     sql += " ORDER BY Business_Date DESC, Stream_Key"
-    return execute_query(pool, sql, params, max_rows=settings.GCFR_MAX_ROWS)
+    return execute_query(
+        pool, sql, params, max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(date_from, date_to),
+    )
 
 
 def _handle_current_stream_status(

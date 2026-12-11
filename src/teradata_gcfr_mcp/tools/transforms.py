@@ -10,7 +10,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from teradata_gcfr_mcp.config import Settings
-from teradata_gcfr_mcp.db import TDConnectionPool, execute_query
+from teradata_gcfr_mcp.db import TDConnectionPool, coerce_intervals, execute_query
 
 _DATE_RE: re.Pattern[str] = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -78,7 +78,10 @@ def _handle_transform_stats(
         params.append(parsed)
 
     sql += " ORDER BY Business_Date DESC, Process_Name"
-    return execute_query(pool, sql, params, max_rows=settings.GCFR_MAX_ROWS)
+    return execute_query(
+        pool, sql, params, max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(date_from, date_to),
+    )
 
 
 def _handle_top_slowest_processes(
@@ -103,9 +106,12 @@ def _handle_top_slowest_processes(
     sql = (
         f"SELECT TOP {top_n} * FROM {settings.GCFR_OPR_DB}.GCFR_RV_LongestRunProcess"
         " WHERE Business_Date = ?"
-        " ORDER BY Elapsed_Seconds DESC"
+        " ORDER BY Run_Duration DESC"
     )
-    return execute_query(pool, sql, [business_date])
+    rows = execute_query(
+        pool, sql, [business_date], date_window=(business_date, business_date)
+    )
+    return coerce_intervals(rows)
 
 
 def _handle_top_slowest_streams(
@@ -130,9 +136,12 @@ def _handle_top_slowest_streams(
     sql = (
         f"SELECT TOP {top_n} * FROM {settings.GCFR_OPR_DB}.GCFR_RV_LongestRunStream"
         " WHERE Business_Date = ?"
-        " ORDER BY Elapsed_Seconds DESC"
+        " ORDER BY Run_Duration DESC"
     )
-    return execute_query(pool, sql, [business_date])
+    rows = execute_query(
+        pool, sql, [business_date], date_window=(business_date, business_date)
+    )
+    return coerce_intervals(rows)
 
 
 def _handle_data_trend_loads(
@@ -156,7 +165,10 @@ def _handle_data_trend_loads(
         " WHERE Business_Date BETWEEN ? AND ?"
         " ORDER BY Business_Date DESC"
     )
-    return execute_query(pool, sql, [date_from, date_to], max_rows=settings.GCFR_MAX_ROWS)
+    return execute_query(
+        pool, sql, [date_from, date_to], max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(date_from, date_to),
+    )
 
 
 def _handle_data_trend_transforms(
@@ -180,7 +192,10 @@ def _handle_data_trend_transforms(
         " WHERE Business_Date BETWEEN ? AND ?"
         " ORDER BY Business_Date DESC"
     )
-    return execute_query(pool, sql, [date_from, date_to], max_rows=settings.GCFR_MAX_ROWS)
+    return execute_query(
+        pool, sql, [date_from, date_to], max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(date_from, date_to),
+    )
 
 
 # ---------------------------------------------------------------------------

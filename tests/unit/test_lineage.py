@@ -18,11 +18,14 @@ from teradata_gcfr_mcp.tools.lineage import (
 
 _LINEAGE_ROW: dict[str, Any] = {
     "Src_Object_Name_FQ": "GDEV1T_GCFR.CUSTOMER_STG",
+    "Src_Container_Name": "GDEV1T_GCFR",
+    "Src_Object_Name": "CUSTOMER_STG",
     "Src_Kind": "TABLE",
     "Edge_Relationship": "LOADED_FROM",
     "Tgt_Object_Name_FQ": "GDEV1T_GCFR.CUSTOMER_DIM",
+    "Tgt_Container_Name": "GDEV1T_GCFR",
+    "Tgt_Object_Name": "CUSTOMER_DIM",
     "Tgt_Kind": "TABLE",
-    "Crt_Process_Name": "LOAD_CUSTOMER_DAILY",
 }
 
 _MOCK_PATH = "teradata_gcfr_mcp.tools.lineage.execute_query"
@@ -42,19 +45,19 @@ def test_data_lineage_normal() -> None:
     """Returns lineage rows for the requested target table."""
     pool, s = _pool_and_settings()
     with patch(_MOCK_PATH, return_value=[_LINEAGE_ROW]):
-        result = _handle_data_lineage(pool, s, "CUSTOMER_DIM", "2024-01-15")
+        result = _handle_data_lineage(pool, s, "CUSTOMER_DIM")
 
     assert len(result) == 1
     assert result[0]["Tgt_Object_Name_FQ"] == "GDEV1T_GCFR.CUSTOMER_DIM"
     assert result[0]["Src_Kind"] == "TABLE"
-    assert result[0]["Crt_Process_Name"] == "LOAD_CUSTOMER_DAILY"
+    assert result[0]["Edge_Relationship"] == "LOADED_FROM"
 
 
 def test_data_lineage_empty() -> None:
     """Returns empty list when target table has no registered lineage."""
     pool, s = _pool_and_settings()
     with patch(_MOCK_PATH, return_value=[]):
-        result = _handle_data_lineage(pool, s, "UNKNOWN_TABLE", "2024-01-15")
+        result = _handle_data_lineage(pool, s, "UNKNOWN_TABLE")
 
     assert result == []
 
@@ -64,7 +67,7 @@ def test_data_lineage_connection_error() -> None:
     pool, s = _pool_and_settings()
     error = [{"error": "connection failed", "sql": "SELECT ..."}]
     with patch(_MOCK_PATH, return_value=error):
-        result = _handle_data_lineage(pool, s, "CUSTOMER_DIM", "2024-01-15")
+        result = _handle_data_lineage(pool, s, "CUSTOMER_DIM")
 
     assert "error" in result[0]
 

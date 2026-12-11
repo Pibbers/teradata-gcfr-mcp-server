@@ -66,7 +66,10 @@ def _handle_load_stats(
         params.append(parsed)
 
     sql += " ORDER BY Business_Date DESC, Process_Name"
-    return execute_query(pool, sql, params, max_rows=settings.GCFR_MAX_ROWS)
+    return execute_query(
+        pool, sql, params, max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(date_from, date_to),
+    )
 
 
 def _handle_load_status(
@@ -98,7 +101,10 @@ def _handle_load_status(
         params.append(parsed)
 
     sql += " ORDER BY Process_Name"
-    return execute_query(pool, sql, params, max_rows=settings.GCFR_MAX_ROWS)
+    return execute_query(
+        pool, sql, params, max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(business_date, business_date),
+    )
 
 
 def _handle_dataset_registered(
@@ -132,7 +138,10 @@ def _handle_dataset_registered(
         params.append(parsed)
 
     sql += " ORDER BY Business_Date DESC, Ctl_Id"
-    return execute_query(pool, sql, params, max_rows=settings.GCFR_MAX_ROWS)
+    return execute_query(
+        pool, sql, params, max_rows=settings.GCFR_MAX_ROWS,
+        date_window=(date_from, date_to),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +196,10 @@ def register(mcp: FastMCP, pool: TDConnectionPool, settings: Settings) -> None:
     ) -> list[dict[str, Any]]:
         """Show source data sets registered for processing and their file extract status.
 
-        Count_Source vs Count_Target reconciliation is here.
+        Records the registered source row count (Count_Source) and extraction
+        timestamps. This view has no target count — source-to-target
+        reconciliation compares Count_Source against the loaded row counts in
+        gcfr_load_stats (GCFR_RV_Load: Rows_Inserted/Rows_Considered).
         date_from and date_to default to yesterday and today respectively.
         Optionally filter by ctl_id.
         """
